@@ -1,10 +1,13 @@
 {
   "scripts": {
     "start": "npm run download && npm run cloudflare-create",
-    "dry": "npm run download && DRY_RUN=1 npm run cloudflare-create:list",
+    "dry": "npm run download && DRY_RUN=1 npm run cloudflare-create",
     "download": "node download_lists.js",
     "download:allowlist": "node download_lists.js allowlist",
     "download:blocklist": "node download_lists.js blocklist",
+    "download:security": "node download_lists.js security",
+    "download:security-ip": "node download_lists.js security-ip",
+    "download:general": "node download_lists.js general",
     "cloudflare-refresh": "npm run download && npm run cloudflare-create",
     "cloudflare-refresh:blocklist": "npm run download:blocklist && npm run cloudflare-create",
     "cloudflare-create": "npm run cloudflare-create:list && npm run cloudflare-create:rule",

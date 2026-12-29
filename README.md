@@ -1,94 +1,130 @@
-# Cloudflare Gateway Pi-hole Scripts (CGPS)
+# Cloudflare Gateway Pi-hole Scripts (CGPS) — Security-First Edition
 
 ![Cloudflare Gateway Analytics screenshot showing a thousand blocked DNS requests](.github/images/gateway_analytics.png)
 
-Cloudflare Gateway allows you to create custom rules to filter HTTP, DNS, and network traffic based on your firewall policies. This is a collection of scripts that can be used to get a similar experience as if you were using Pi-hole, but with Cloudflare Gateway - so no servers to maintain or need to buy a Raspberry Pi!
+Cloudflare Gateway allows you to create custom firewall policies to filter **DNS, L4 (Network/SNI/IP), and HTTP** traffic. CGPS automates downloading, deduplicating, and syncing threat intelligence feeds, ad/tracker/gambling blocklists, and native Cloudflare security policies directly into your Cloudflare Zero Trust account — even on the **Free Plan** (up to 300 lists / 300,000 items).
 
 ## About the individual scripts
 
-- `cf_list_delete.js` - Deletes all lists created by CGPS from Cloudflare Gateway. This is useful for subsequent runs.
-- `cf_list_create.js` - Takes a blocklist.txt file containing domains and creates lists in Cloudflare Gateway
-- `cf_gateway_rule_create.js` - Creates a Cloudflare Gateway rule to block all traffic if it matches the lists created by CGPS.
-- `cf_gateway_rule_delete.js` - Deletes the Cloudflare Gateway rule created by CGPS. Useful for subsequent runs.
-- `download_lists.js` - Initiates blocklist and whitelist download.
+- `config/security.js` — Modular configuration for threat categories, list prefixes, block page reasons, Cloudflare security category IDs, dangerous file extensions, and default feed URLs.
+- `download_lists.js` — Downloads allowlists and categorized blocklists (`security_blocklist.txt`, `security_ip_blocklist.txt`, `general_blocklist.txt`) without overwriting your local `custom_allowlist.txt`.
+- `cf_list_create.js` — Normalizes, deduplicates, and syncs categorized Zero Trust Lists (`CGPS Security`, `CGPS Security IP`, `CGPS General`) using dynamic **Security-First** quota allocation.
+- `cf_gateway_rule_create.js` — Creates or updates multi-layer Cloudflare Gateway rules (DNS, HTTP, and L4) with threat-specific custom block pages based on your `.env` toggles.
+- `cf_defragment.js` — Defragments chunked lists across all CGPS categories, updates affected rules, and deletes empty lists.
+- `cf_list_delete.js` — Deletes all CGPS Zero Trust Lists (both new categorized lists and legacy `CGPS List - Chunk *` lists) when `CGPS_DELETION_ENABLED=true`.
+- `cf_gateway_rule_delete.js` — Deletes all CGPS Gateway Rules (both new `CGPS - *` rules and legacy `CGPS Filter Lists*` rules) when `CGPS_DELETION_ENABLED=true`.
 
 ## Features
 
-- Support for basic hosts files
-- Full support for domain lists
-- Automatically cleans up filter lists: removes duplicates, invalid domains, comments and more
-- Works **fully unattended**
-- **Allowlist support**, allowing you to prevent false positives and breakage by forcing trusted domains to always be unblocked.
-- Experimental **SNI-based filtering** that works independently of DNS settings, preventing unauthorized or malicious DNS changes from bypassing the filter.
-- Optional health check: Sends a ping request ensuring continuous monitoring and alerting for the workflow execution, or messages a Discord webhook with progress.
+- **Security-First Dynamic Quota (300 Lists / 300,000 Items):** Malware, Ransomware, C2, and Phishing feeds are always processed first so critical security domains are never truncated by the Free Plan limit. Remaining list capacity is automatically allocated to Ads, Trackers & Gambling lists.
+- **Multi-Layer Protection (DNS + L4 + HTTP):**
+  - Native Cloudflare Security Categories at both **DNS** and **HTTP** layers (Malware, Command & Control/Botnet, Ransomware, Phishing, Spyware, Cryptomining, DGA, DNS Tunneling, Brand Embedding).
+  - Custom Threat Intelligence Domain Lists (HaGeZi TIF Medium, Abuse.ch URLhaus, ThreatFox, Phishing Army).
+  - Opt-in **L4 Botnet & C2 IP Blocking** (`type: "IP"` lists using Abuse.ch Feodo Tracker & SSLBL).
+  - Opt-in **HTTP Dangerous File Download Blocking** (`.scr`, `.vbs`, `.hta`, `.ps1`, `.bat`, `.iso`, `.exe`, `.msi`, `.dll`, `.jar`, etc.).
+  - Opt-in **L4 SNI Filtering** for Security and General lists.
+- **Threat-Specific Custom Block Pages:** Each DNS/HTTP rule displays a clear `block_reason` explaining why a request was blocked.
+- **Persistent Local Allowlist (`custom_allowlist.txt`):** Never overwritten by `download_lists.js`; add false-positive domains here anytime.
+- **Smart List Sync & Defragmentation:** Supports hosts files, Adblock syntax, domain lists, and IPv4/CIDR lists; strips comments, duplicates, private IPs, and redundant subdomains.
+- **Monitoring:** Optional Discord-compatible webhook notifications with per-category summaries.
 
 ## Usage
 
 ### Prerequisites
 
-1. Node.js installed on your machine
-2. Cloudflare [Zero Trust](https://one.dash.cloudflare.com/) account - the Free plan is enough. Use the Cloudflare [documentation](https://developers.cloudflare.com/cloudflare-one/) for details.
-3. Cloudflare email, API **token** with Zero Trust read and edit permissions, and account ID. See [here](https://github.com/mrrfv/cloudflare-gateway-pihole-scripts/blob/main/extended_guide.md#cloudflare_api_token) for more information about how to create the token.
-4. A file containing the domains you want to block - **max 300,000 domains for the free plan** - in the working directory named `blocklist.txt`. Mullvad provides awesome [DNS blocklists](https://github.com/mullvad/dns-blocklists) that work well with this project. A script that downloads recommended blocklists, `download_lists.js`, is included.
-5. Optional: You can whitelist domains by putting them in a file `allowlist.txt`. You can also use the `get_recomended_whitelist.sh` Bash script to get the recommended whitelists.
-6. Optional: A Discord (or similar) webhook URL to send notifications to.
+1. **Node.js v24+** installed on your machine.
+2. **Cloudflare [Zero Trust](https://one.dash.cloudflare.com/) account** — the Free Plan (up to 300 lists / 300,000 items) is sufficient.
+3. **Cloudflare API Token** with Zero Trust read and edit permissions, plus your **Account ID**. See [extended_guide.md](extended_guide.md#cloudflare_api_token) for instructions.
+4. *(Recommended for full L4 + HTTP protection)* **Cloudflare WARP client** enrolled in Zero Trust with **TLS Decryption** enabled in Gateway settings.
+5. *(Optional)* A Discord (or compatible) webhook URL for update notifications.
 
-### Running locally
+### Step-by-Step Local Setup
 
-1. Clone this repository.
-2. Run `npm install` to install dependencies.
-3. Copy `.env.example` to `.env` and fill in the values.
-4. Run `npm run cloudflare-refresh` (or `npm start`) to download the recommended lists and update your Cloudflare Gateway configuration in one step.
-   *(Alternatively, you can run the individual steps manually: `node download_lists.js`, `node cf_list_create.js`, and `node cf_gateway_rule_create.js`)*
-5. Profit! Time is money after all. To update your lists in the future, simply re-run `npm run cloudflare-refresh`.
+1. **Clone the repository and install dependencies:**
+   ```bash
+   git clone <your-repo-url>
+   cd cloudflare-gateway-pihole-scripts
+   npm install
+   ```
+
+2. **Create your `.env` file from the template:**
+   ```bash
+   cp .env.example .env
+   ```
+   Fill in `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, then adjust the modular toggles as needed:
+
+   | Variable | Default | Description |
+   | --- | --- | --- |
+   | `BLOCK_PAGE_ENABLED` | `1` | Shows custom Cloudflare block page with per-category `block_reason`. |
+   | `ENABLE_DNS_SECURITY_CATEGORIES` | `1` | Blocks Cloudflare native security categories at DNS layer. |
+   | `ENABLE_SECURITY_LISTS` | `1` | Priority 1: Syncs Malware/Ransomware/C2/Phishing domain lists (`CGPS Security`). |
+   | `ENABLE_GENERAL_LISTS` | `1` | Priority 3: Uses remaining quota for Ads, Trackers & Gambling (`CGPS General`). |
+   | `ENABLE_HTTP_SECURITY_CATEGORIES` | `1` | Blocks Cloudflare native security categories at HTTP layer (requires WARP + TLS decryption). |
+   | `ENABLE_L4_IP_BLOCKLIST` | `0` | Opt-in Priority 2: Blocks Botnet & C2 IPs at L4 (`CGPS Security IP`, requires WARP). |
+   | `ENABLE_HTTP_DANGEROUS_DOWNLOADS` | `0` | Opt-in: Blocks high-risk executable/script downloads at HTTP layer (requires WARP + TLS decryption). |
+   | `BLOCK_BASED_ON_SNI` | `0` | Opt-in: Enables L4 SNI-based filtering (requires WARP). |
+   | `SECURITY_CATEGORY_IDS` | `80,83,117,131,153,175,176,178` | Optional override for Cloudflare Security Category IDs. |
+   | `DANGEROUS_FILE_EXTENSIONS` | `scr,vbs,vbe,hta,ps1,bat,cmd,pif,com,iso,img,msi,exe,dll,jar` | Optional override for blocked HTTP download extensions. |
+
+3. **(Optional) Add local allowlist exceptions:**
+   Edit `custom_allowlist.txt` and add any trusted domains (one per line). This file is never overwritten when updating lists.
+
+4. **Preview with a dry run (recommended first):**
+   Downloads feeds and displays exact per-category quota allocation and active Gateway rules without modifying your Cloudflare account:
+   ```bash
+   npm run dry
+   ```
+
+5. **Migrating from an older CGPS setup (one-time step):**
+   If your Cloudflare account already has legacy `CGPS List - Chunk *` lists or `CGPS Filter Lists` rules, remove them once so the full 300-list quota is available for the new categorized structure:
+   ```bash
+   CGPS_DELETION_ENABLED=true npm run cloudflare-delete
+   ```
+
+6. **Download feeds and apply lists + rules to Cloudflare Gateway:**
+   ```bash
+   npm run cloudflare-refresh
+   ```
+   *(Equivalent to `npm start`, or running `npm run download`, `npm run cloudflare-create:list`, and `npm run cloudflare-create:rule` individually.)*
+
+7. **Ongoing maintenance:**
+   - **Update lists & rules:** `npm run cloudflare-refresh`
+   - **Download specific category only:** `npm run download:security`, `npm run download:security-ip`, `npm run download:general`, or `npm run download:allowlist`
+   - **Defragment lists & remove empty chunks:** `npm run cloudflare-defragment`
+   - **Remove all CGPS rules & lists:** `CGPS_DELETION_ENABLED=true npm run cloudflare-delete`
 
 ### Running in GitHub Actions
 
-These scripts can be run using GitHub Actions so your filters will be automatically updated and pushed to Cloudflare Gateway. This is useful if you are using a frequently updated blocklist.
+You can automate weekly (or daily) updates using `auto_update_github_action.yml`:
 
-Please note that:
-- GitHub Actions wasn't intended to be used for this purpose, therefore the local options are recommended.
-- the GitHub Action downloads the recommended blocklists and whitelist by default. You can change this behavior by setting Actions variables.
+1. Create a private repository and add `.github/workflows/main.yml` based on `auto_update_github_action.yml`.
+2. Add **Repository Secrets**:
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+   - `CLOUDFLARE_LIST_ITEM_LIMIT` *(optional, defaults to `300000`)*
+   - `DISCORD_WEBHOOK_URL` *(optional)*
+   - `PING_URL` *(optional)*
+3. Add **Repository Variables** *(all optional)*:
+   - `ALLOWLIST_URLS`, `SECURITY_BLOCKLIST_URLS`, `SECURITY_IP_BLOCKLIST_URLS`, `GENERAL_BLOCKLIST_URLS`
+   - `BLOCK_PAGE_ENABLED`, `ENABLE_DNS_SECURITY_CATEGORIES`, `ENABLE_SECURITY_LISTS`, `ENABLE_GENERAL_LISTS`, `ENABLE_HTTP_SECURITY_CATEGORIES`, `ENABLE_L4_IP_BLOCKLIST`, `ENABLE_HTTP_DANGEROUS_DOWNLOADS`, `BLOCK_BASED_ON_SNI`
+4. Enable GitHub Actions in your repository settings.
 
-1. Create a new empty, private repository. Forking or public repositories are discouraged, but supported - although the script never leaks your API keys and GitHub Actions secrets are automatically redacted from the logs, it's better to be safe than sorry. There is **no need to use the "Sync fork" button** if you're doing that! The GitHub Action downloads the latest code regardless of what's in your forked repository.
-2. Create the following GitHub Actions secrets in your repository settings:
-   - `CLOUDFLARE_API_TOKEN`: Your Cloudflare API Token with Zero Trust read and edit permissions
-   - `CLOUDFLARE_ACCOUNT_ID`: Your Cloudflare account ID
-   - `CLOUDFLARE_LIST_ITEM_LIMIT`: The maximum number of blocked domains allowed for your Cloudflare Zero Trust plan. Default to 300,000. Optional if you are using the free plan.
-   - `PING_URL`: /Optional/ The HTTP(S) URL to ping (using curl) after the GitHub Action has successfully updated your filters. Useful for monitoring.
-   - `DISCORD_WEBHOOK_URL`: /Optional/ The Discord (or similar) webhook URL to send notifications to. Good for monitoring as well.
-3. Create the following GitHub Actions variables in your repository settings if you desire:
-   - `ALLOWLIST_URLS`: Uses your own allowlists. One URL per line. Recommended allowlists will be used if this variable is not provided.
-   - `BLOCKLIST_URLS`: Uses your own blocklists. One URL per line. Recommended blocklists will be used if this variable is not provided.
-   - `BLOCK_PAGE_ENABLED`: Enable showing block page if host is blocked.
-4. Create a new file in the repository named `.github/workflows/main.yml` with the contents of `auto_update_github_action.yml` found in this repository. The default settings will update your filters every week at 3 AM UTC. You can change this by editing the `schedule` property.
-5. Enable GitHub Actions in your repository settings.
+### Device Setup (DNS & WARP)
 
-### DNS setup for Cloudflare Gateway
+- **WARP + TLS Decryption (Recommended):** Install the Cloudflare WARP client on your devices, log in to your Zero Trust organization, and enable **TLS Decryption** in Zero Trust → Settings → Network. This enables DNS, L4 (IP/SNI), and HTTP protection + clean custom block pages.
+- **DNS-only fallback:** Go to Zero Trust → Gateway → DNS Locations, copy your DoH/DoT or IPv4/IPv6 DNS addresses, and configure them on your router or device. (Set `ENABLE_HTTP_SECURITY_CATEGORIES=0`, `ENABLE_HTTP_DANGEROUS_DOWNLOADS=0`, `ENABLE_L4_IP_BLOCKLIST=0`, and `BLOCK_BASED_ON_SNI=0` if you do not use WARP.)
 
-1. Go to your Cloudflare Zero Trust dashboard, and navigate to Networks -> Resolvers & Proxies -> DNS locations.
-2. Click on the default location or create one if it doesn't exist.
-3. Configure your router or device based on the provided DNS addresses.
+### Dry Runs
 
-Alternatively, you can install the Cloudflare WARP client and log in to Zero Trust. This method proxies your traffic over Cloudflare servers, meaning it works similarly to a commercial VPN. You need to do this if you want to use the SNI-based filtering feature, as it requires Cloudflare to inspect your raw traffic (HTTPS remains encrypted if "TLS decryption" is disabled).
-
-### Malware blocking
-
-The default filter lists are only optimized for ad & tracker blocking because Cloudflare Zero Trust itself comes with much more advanced security features. It's recommended that you create your own Cloudflare Gateway firewall policies that leverage those features on top of CGPS.
-
-### Dry runs
-
-To see if e.g. your filter lists are valid without actually changing anything in your Cloudflare account, you can set the `DRY_RUN` environment variable to 1, either in `.env` or the regular way. This will only print info such as the lists that would be created or the amount of duplicate domains to the console.
-
-**Warning:** This currently only works for `cf_list_create.js`.
+Set `DRY_RUN=1` (or run `npm run dry`) to test both `cf_list_create.js` and `cf_gateway_rule_create.js` safely. It prints the exact per-category domain/IP counts, chunk list usage, and which DNS/HTTP/L4 rules would be enabled or disabled without making any Cloudflare API calls.
 
 <!-- markdownlint-disable-next-line MD026 -->
 ## Why not...
 
-### Pi-hole or Adguard Home?
+### Pi-hole or AdGuard Home?
 
 - Complex setup to get it working outside your home
-- Requires a Raspberry Pi
+- Requires a dedicated server or Raspberry Pi
 
 ### NextDNS?
 
@@ -97,14 +133,14 @@ To see if e.g. your filter lists are valid without actually changing anything in
 ### Cloudflare Gateway?
 
 - Requires a valid payment card or PayPal account
-- Limit of 300k domains on the free plan
+- Limit of 300 lists / 300k items on the free plan
 
-### a hosts file?
+### A local hosts file?
 
 - Potential performance issues, especially on [Windows](https://github.com/StevenBlack/hosts/issues/93)
-- No filter updates
-- Doesn't work for your mobile device
-- No statistics on how many domains you've blocked
+- No automatic filter updates
+- Doesn't work easily on mobile devices
+- No analytics or L4/HTTP inspection
 
 ## License
 

@@ -1,0 +1,5 @@
+# Persistent Local Allowlist for CGPS
+# This file is NEVER overwritten by download_lists.js.
+# Add one domain per line to bypass false positives (comments start with #).
+# Example:
+# trusted-site.example.com

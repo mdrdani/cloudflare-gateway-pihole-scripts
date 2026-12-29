@@ -6,6 +6,7 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
+.DS_Store
 
 # CGPS
 output
@@ -13,6 +14,9 @@ input.csv
 whitelist.csv
 blocklist.txt
 allowlist.txt
+security_blocklist.txt
+security_ip_blocklist.txt
+general_blocklist.txt
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json

@@ -1,42 +1,113 @@
+import { BLOCK_REASONS, LIST_PREFIXES, RULE_NAMES } from "./config/security.js";
 import {
   defragmentZeroTrustLists,
+  deleteZeroTrustListsOneByOne,
+  getZeroTrustLists,
+  getZeroTrustRules,
   upsertZeroTrustDNSRule,
+  upsertZeroTrustIPRule,
   upsertZeroTrustSNIRule,
-  deleteZeroTrustListsOneByOne
 } from "./lib/api.js";
-import { BLOCK_BASED_ON_SNI } from "./lib/constants.js";
+import {
+  BLOCK_BASED_ON_SNI,
+  ENABLE_GENERAL_LISTS,
+  ENABLE_L4_IP_BLOCKLIST,
+  ENABLE_SECURITY_LISTS,
+} from "./lib/constants.js";
 import { notifyWebhook } from "./lib/utils.js";
 
-// Defragment the lists and rewrite the rules
-const { emptyLists, nonEmptyLists, stats } = await defragmentZeroTrustLists();
+const [{ result: initialLists = [] }, { result: existingRules = [] }] =
+  await Promise.all([getZeroTrustLists(), getZeroTrustRules()]);
 
+const categories = [
+  {
+    prefix: LIST_PREFIXES.SECURITY_DOMAIN,
+    enabled: ENABLE_SECURITY_LISTS,
+    dnsRuleName: RULE_NAMES.DNS_SECURITY_LISTS,
+    dnsBlockReason: BLOCK_REASONS.DNS_SECURITY_LISTS,
+    sniRuleName: RULE_NAMES.L4_SNI_SECURITY,
+    sniBlockReason: BLOCK_REASONS.L4_SNI_SECURITY,
+    isIp: false,
+  },
+  {
+    prefix: LIST_PREFIXES.SECURITY_IP,
+    enabled: ENABLE_L4_IP_BLOCKLIST,
+    ipRuleName: RULE_NAMES.L4_SECURITY_IP,
+    ipBlockReason: BLOCK_REASONS.L4_SECURITY_IP,
+    isIp: true,
+  },
+  {
+    prefix: LIST_PREFIXES.GENERAL_DOMAIN,
+    enabled: ENABLE_GENERAL_LISTS,
+    dnsRuleName: RULE_NAMES.DNS_GENERAL_LISTS,
+    dnsBlockReason: BLOCK_REASONS.DNS_GENERAL_LISTS,
+    sniRuleName: RULE_NAMES.L4_SNI_GENERAL,
+    sniBlockReason: BLOCK_REASONS.L4_SNI_GENERAL,
+    isIp: false,
+  },
+  {
+    prefix: LIST_PREFIXES.LEGACY,
+    enabled: true,
+    dnsRuleName: RULE_NAMES.LEGACY_PREFIX,
+    dnsBlockReason: BLOCK_REASONS.DNS_GENERAL_LISTS,
+    sniRuleName: `${RULE_NAMES.LEGACY_PREFIX} - SNI Based Filtering`,
+    sniBlockReason: BLOCK_REASONS.L4_SNI_GENERAL,
+    isIp: false,
+  },
+];
 
-// If we don't have any empty lists, there's no change to the rules
-if (emptyLists.length > 0) {
-  console.log('Updating rules...');
-  // We have any empty lists, first rewrite the rule(s) using the non-empty lists
-  await upsertZeroTrustDNSRule(nonEmptyLists, "CGPS Filter Lists");
+let workingLists = initialLists;
+const summaries = [];
 
-  // Optionally create a rule that matches the SNI.
-  // This only works for users who proxy their traffic through Cloudflare.
-  if (BLOCK_BASED_ON_SNI) {
-    await upsertZeroTrustSNIRule(nonEmptyLists, "CGPS Filter Lists - SNI Based Filtering");
+for (const category of categories) {
+  const { emptyLists, nonEmptyLists, stats } = await defragmentZeroTrustLists(
+    category.prefix,
+    workingLists,
+  );
+
+  if (stats.chunks === 0) continue;
+
+  if (emptyLists.length > 0) {
+    console.log(`[${category.prefix}] Updating rules before deleting empty lists...`);
+    if (category.isIp && category.enabled) {
+      await upsertZeroTrustIPRule(nonEmptyLists, category.ipRuleName, {
+        prefix: category.prefix,
+        blockReason: category.ipBlockReason,
+        existingRules,
+      });
+    } else if (!category.isIp && category.enabled) {
+      await upsertZeroTrustDNSRule(nonEmptyLists, category.dnsRuleName, {
+        prefix: category.prefix,
+        blockReason: category.dnsBlockReason,
+        existingRules,
+      });
+
+      if (BLOCK_BASED_ON_SNI) {
+        await upsertZeroTrustSNIRule(nonEmptyLists, category.sniRuleName, {
+          prefix: category.prefix,
+          blockReason: category.sniBlockReason,
+          existingRules,
+        });
+      }
+    }
+
+    console.log(`[${category.prefix}] Deleting ${emptyLists.length} empty list(s)...`);
+    await deleteZeroTrustListsOneByOne(emptyLists);
+    workingLists = nonEmptyLists;
   }
 
-  // Now the lists are no longer referenced, we can delete them
-  console.log('Deleting empty lists...');
-  await deleteZeroTrustListsOneByOne(emptyLists);
+  console.log(
+    `[${category.prefix}] Defragmented ${stats.chunks} -> ${stats.assignedLists} list(s), ` +
+      `${stats.patches} patch(es), moved ${stats.entriesToMove} entries` +
+      `${emptyLists.length ? `, deleted ${emptyLists.length} empty list(s)` : ""}`,
+  );
+  summaries.push(
+    `${category.prefix}: ${stats.chunks}->${stats.assignedLists} lists (${stats.entriesToMove} moved)`,
+  );
 }
 
-// Print a summary of what we did
-console.log(`Defragmented ${stats.chunks} lists into ${stats.assignedLists} lists`);
-console.log(`Patches made to ${stats.patches} lists, moving ${stats.entriesToMove} entries`);
-
-// Continue summary if we deletes lists or rewrote rules
-if (emptyLists.length > 0) {
-  console.log(`Updated rules using ${stats.nonEmptyLists} lists`);
-  console.log(`Deleted ${stats.emptyLists} empty lists`);
-}
-
-// Send a notification to the webhook
-await notifyWebhook("CF Defragment script finished running");
+await notifyWebhook(
+  summaries.length
+    ? `CF Defragment finished — ${summaries.join(" | ")}`
+    : "CF Defragment finished (no chunked CGPS lists found)",
+);
