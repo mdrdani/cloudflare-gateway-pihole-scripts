@@ -93,21 +93,26 @@ Cloudflare Gateway allows you to create custom firewall policies to filter **DNS
    - **Defragment lists & remove empty chunks:** `npm run cloudflare-defragment`
    - **Remove all CGPS rules & lists:** `CGPS_DELETION_ENABLED=true npm run cloudflare-delete`
 
-### Running in GitHub Actions
+### Running in GitHub Actions (Recommended $0 Auto-Update)
 
-You can automate weekly (or daily) updates using `auto_update_github_action.yml`:
+A ready-to-use workflow is included at `.github/workflows/update-cloudflare-gateway.yml` (also mirrored in `auto_update_github_action.yml`):
 
-1. Create a private repository and add `.github/workflows/main.yml` based on `auto_update_github_action.yml`.
-2. Add **Repository Secrets**:
-   - `CLOUDFLARE_API_TOKEN`
-   - `CLOUDFLARE_ACCOUNT_ID`
+- **Daily refresh:** Runs automatically every day at **03:00 WIB** (`20:00 UTC`).
+- **Weekly defragment:** Runs automatically every **Sunday at 04:00 WIB** (`Saturday 21:00 UTC`).
+- **Manual run (`workflow_dispatch`):** Trigger anytime from the **Actions** tab and choose `refresh`, `dry-run`, or `defragment`.
+
+Setup steps:
+1. Push this repository to your own **private GitHub repository** (so your `config/security.js` and `custom_allowlist.txt` are used directly).
+2. Add **Repository Secrets** (*Settings → Secrets and variables → Actions → Secrets*):
+   - `CLOUDFLARE_API_TOKEN` *(required)*
+   - `CLOUDFLARE_ACCOUNT_ID` *(required)*
    - `CLOUDFLARE_LIST_ITEM_LIMIT` *(optional, defaults to `300000`)*
    - `DISCORD_WEBHOOK_URL` *(optional)*
    - `PING_URL` *(optional)*
-3. Add **Repository Variables** *(all optional)*:
+3. Add **Repository Variables** (*Settings → Secrets and variables → Actions → Variables*, all optional):
+   - `BLOCK_PAGE_ENABLED`, `ENABLE_DNS_SECURITY_CATEGORIES`, `ENABLE_SECURITY_LISTS`, `ENABLE_GENERAL_LISTS`, `ENABLE_HTTP_SECURITY_CATEGORIES`, `ENABLE_L4_IP_BLOCKLIST`, `ENABLE_HTTP_DANGEROUS_DOWNLOADS`, `BLOCK_BASED_ON_SNI`, `SECURITY_CATEGORY_IDS`, `DANGEROUS_FILE_EXTENSIONS`
    - `ALLOWLIST_URLS`, `SECURITY_BLOCKLIST_URLS`, `SECURITY_IP_BLOCKLIST_URLS`, `GENERAL_BLOCKLIST_URLS`
-   - `BLOCK_PAGE_ENABLED`, `ENABLE_DNS_SECURITY_CATEGORIES`, `ENABLE_SECURITY_LISTS`, `ENABLE_GENERAL_LISTS`, `ENABLE_HTTP_SECURITY_CATEGORIES`, `ENABLE_L4_IP_BLOCKLIST`, `ENABLE_HTTP_DANGEROUS_DOWNLOADS`, `BLOCK_BASED_ON_SNI`
-4. Enable GitHub Actions in your repository settings.
+4. Open the **Actions** tab → **Update Cloudflare Gateway (Security-First)** → **Run workflow** (start with `dry-run` to verify, then `refresh`).
 
 ### Device Setup (DNS & WARP)
 
