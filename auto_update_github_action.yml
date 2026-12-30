@@ -2,8 +2,8 @@ name: Update Cloudflare Gateway (Security-First)
 
 on:
   schedule:
-    # Daily refresh at 03:00 WIB (20:00 UTC)
-    - cron: "0 20 * * *"
+    # Weekly refresh every Sunday at 03:00 WIB (Saturday 20:00 UTC)
+    - cron: "0 20 * * 6"
     # Weekly defragment every Sunday at 04:00 WIB (Saturday 21:00 UTC)
     - cron: "0 21 * * 6"
   workflow_dispatch:

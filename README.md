@@ -97,7 +97,7 @@ Cloudflare Gateway allows you to create custom firewall policies to filter **DNS
 
 A ready-to-use workflow is included at `.github/workflows/update-cloudflare-gateway.yml` (also mirrored in `auto_update_github_action.yml`):
 
-- **Daily refresh:** Runs automatically every day at **03:00 WIB** (`20:00 UTC`).
+- **Weekly refresh:** Runs automatically every **Sunday at 03:00 WIB** (`Saturday 20:00 UTC`).
 - **Weekly defragment:** Runs automatically every **Sunday at 04:00 WIB** (`Saturday 21:00 UTC`).
 - **Manual run (`workflow_dispatch`):** Trigger anytime from the **Actions** tab and choose `refresh`, `dry-run`, or `defragment`.
 
