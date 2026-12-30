@@ -29,6 +29,7 @@ env:
 jobs:
   cgps:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       # Required Secrets
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
