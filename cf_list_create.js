@@ -245,12 +245,27 @@ if (!DRY_RUN) {
   const legacyLists = nonManagedLists.filter(({ name }) =>
     matchesListPrefix(name, LIST_PREFIXES.LEGACY),
   );
+  const otherListsCount = nonManagedLists.length - legacyLists.length;
   reservedExternalLists = nonManagedLists.length;
+
+  const existingSecCount = existingLists.filter(({ name }) =>
+    matchesListPrefix(name, LIST_PREFIXES.SECURITY_DOMAIN),
+  ).length;
+  const existingSecIpCount = existingLists.filter(({ name }) =>
+    matchesListPrefix(name, LIST_PREFIXES.SECURITY_IP),
+  ).length;
+  const existingGenCount = existingLists.filter(({ name }) =>
+    matchesListPrefix(name, LIST_PREFIXES.GENERAL_DOMAIN),
+  ).length;
+
+  console.log(
+    `Cloudflare Zero Trust lists found: ${existingLists.length} / ${accountListLimit} ` +
+      `(Security: ${existingSecCount}, Security IP: ${existingSecIpCount}, General: ${existingGenCount}, Legacy: ${legacyLists.length}, Other: ${otherListsCount})`,
+  );
 
   if (reservedExternalLists > 0) {
     console.log(
-      `Detected ${reservedExternalLists} existing non-active/custom list(s) in Cloudflare (${legacyLists.length} legacy "CGPS List"). ` +
-        `Reserving their slots so total lists never exceed ${accountListLimit}.`,
+      `Reserving ${reservedExternalLists} slot(s) for non-active/custom lists so total lists never exceed ${accountListLimit}.`,
     );
     if (legacyLists.length > 0) {
       console.warn(
