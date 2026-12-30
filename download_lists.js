@@ -3,6 +3,7 @@ import { unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
+  ABUSECH_AUTH_KEY,
   ENABLE_GENERAL_LISTS,
   ENABLE_L4_IP_BLOCKLIST,
   ENABLE_SECURITY_LISTS,
@@ -19,9 +20,22 @@ import {
 } from "./lib/constants.js";
 import { downloadFiles } from "./lib/utils.js";
 
+const redactSecrets = (text) =>
+  ABUSECH_AUTH_KEY ? text.replaceAll(ABUSECH_AUTH_KEY, "***") : text;
+
+const abuseChSecurityUrls = ABUSECH_AUTH_KEY
+  ? [
+      `https://urlhaus-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/hostfile.txt`,
+      `https://threatfox-api.abuse.ch/v2/files/exports/${ABUSECH_AUTH_KEY}/hostfile.txt`,
+    ]
+  : [];
+
 const allowlistUrls = USER_DEFINED_ALLOWLIST_URLS || RECOMMENDED_ALLOWLIST_URLS;
 const securityUrls =
-  USER_DEFINED_SECURITY_BLOCKLIST_URLS || RECOMMENDED_SECURITY_BLOCKLIST_URLS;
+  USER_DEFINED_SECURITY_BLOCKLIST_URLS || [
+    ...RECOMMENDED_SECURITY_BLOCKLIST_URLS,
+    ...abuseChSecurityUrls,
+  ];
 const securityIpUrls =
   USER_DEFINED_SECURITY_IP_BLOCKLIST_URLS ||
   RECOMMENDED_SECURITY_IP_BLOCKLIST_URLS;
@@ -50,7 +64,8 @@ const downloadLists = async (label, filename, urls) => {
     );
     console.log(
       urls.reduce(
-        (previous, current, index) => previous + `  ${index + 1}. ${current}\n`,
+        (previous, current, index) =>
+          previous + `  ${index + 1}. ${redactSecrets(current)}\n`,
         "",
       ),
     );

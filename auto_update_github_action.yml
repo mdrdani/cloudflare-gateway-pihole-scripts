@@ -36,6 +36,7 @@ jobs:
       # Optional Secrets
       CLOUDFLARE_LIST_ITEM_LIMIT: ${{ secrets.CLOUDFLARE_LIST_ITEM_LIMIT }}
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
       # Optional Modular Toggles (Variables)
       BLOCK_PAGE_ENABLED: ${{ vars.BLOCK_PAGE_ENABLED }}
       ENABLE_DNS_SECURITY_CATEGORIES: ${{ vars.ENABLE_DNS_SECURITY_CATEGORIES }}

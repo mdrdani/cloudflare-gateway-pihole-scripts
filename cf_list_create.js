@@ -257,6 +257,12 @@ if (!DRY_RUN) {
 }
 
 const maxTotalLists = Math.max(0, accountListLimit - reservedExternalLists);
+const existingSecurityDomainCount = existingLists.filter(({ name }) =>
+  matchesListPrefix(name, LIST_PREFIXES.SECURITY_DOMAIN),
+).length;
+const existingSecurityIpCount = existingLists.filter(({ name }) =>
+  matchesListPrefix(name, LIST_PREFIXES.SECURITY_IP),
+).length;
 let remainingLists = maxTotalLists;
 
 // Shared blocked domain map prevents duplicating Security domains inside General lists
@@ -279,7 +285,14 @@ if (ENABLE_SECURITY_LISTS) {
     maxItems: remainingLists * LIST_ITEM_SIZE,
     sharedBlockedMap: sharedBlockedDomains,
   });
-  remainingLists -= Math.ceil(securityDomainStats.domains.length / LIST_ITEM_SIZE);
+  const neededSecurityLists = Math.ceil(
+    securityDomainStats.domains.length / LIST_ITEM_SIZE,
+  );
+  // Account for existing Cloudflare chunks that stay allocated until defragment runs
+  remainingLists = Math.max(
+    0,
+    remainingLists - Math.max(existingSecurityDomainCount, neededSecurityLists),
+  );
 }
 
 // 3. Priority 2 (Opt-in): Security L4 C2 IP Lists
@@ -296,7 +309,13 @@ if (ENABLE_L4_IP_BLOCKLIST) {
     filename: PROCESSING_FILENAME.SECURITY_IP_BLOCKLIST,
     maxItems: remainingLists * LIST_ITEM_SIZE,
   });
-  remainingLists -= Math.ceil(securityIpStats.ips.length / LIST_ITEM_SIZE);
+  const neededSecurityIpLists = Math.ceil(
+    securityIpStats.ips.length / LIST_ITEM_SIZE,
+  );
+  remainingLists = Math.max(
+    0,
+    remainingLists - Math.max(existingSecurityIpCount, neededSecurityIpLists),
+  );
 }
 
 // 4. Priority 3 (Optional): General Ads, Trackers & Gambling Lists (gets 100% remaining quota)
