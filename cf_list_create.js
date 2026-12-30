@@ -2,7 +2,11 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { LIST_PREFIXES } from "./config/security.js";
-import { getZeroTrustLists, synchronizeZeroTrustLists } from "./lib/api.js";
+import {
+  getZeroTrustLists,
+  matchesListPrefix,
+  synchronizeZeroTrustLists,
+} from "./lib/api.js";
 import {
   DEBUG,
   DRY_RUN,
@@ -216,7 +220,43 @@ console.log(
 );
 
 // Track quota in list chunks (each list holds up to LIST_ITEM_SIZE items)
-const maxTotalLists = Math.floor(LIST_ITEM_LIMIT / LIST_ITEM_SIZE);
+const accountListLimit = Math.floor(LIST_ITEM_LIMIT / LIST_ITEM_SIZE);
+let existingLists = [];
+let reservedExternalLists = 0;
+
+if (!DRY_RUN) {
+  const response = await getZeroTrustLists();
+  existingLists = response.result || [];
+
+  const activePrefixes = [
+    ENABLE_SECURITY_LISTS ? LIST_PREFIXES.SECURITY_DOMAIN : null,
+    ENABLE_L4_IP_BLOCKLIST ? LIST_PREFIXES.SECURITY_IP : null,
+    ENABLE_GENERAL_LISTS ? LIST_PREFIXES.GENERAL_DOMAIN : null,
+  ].filter(Boolean);
+
+  const nonManagedLists = existingLists.filter(
+    ({ name }) =>
+      !activePrefixes.some((prefix) => matchesListPrefix(name, prefix)),
+  );
+  const legacyLists = nonManagedLists.filter(({ name }) =>
+    matchesListPrefix(name, LIST_PREFIXES.LEGACY),
+  );
+  reservedExternalLists = nonManagedLists.length;
+
+  if (reservedExternalLists > 0) {
+    console.log(
+      `Detected ${reservedExternalLists} existing non-active/custom list(s) in Cloudflare (${legacyLists.length} legacy "CGPS List"). ` +
+        `Reserving their slots so total lists never exceed ${accountListLimit}.`,
+    );
+    if (legacyLists.length > 0) {
+      console.warn(
+        `Tip: Run "CGPS_DELETION_ENABLED=true npm run cloudflare-delete" once to reclaim ${legacyLists.length} legacy list slot(s).`,
+      );
+    }
+  }
+}
+
+const maxTotalLists = Math.max(0, accountListLimit - reservedExternalLists);
 let remainingLists = maxTotalLists;
 
 // Shared blocked domain map prevents duplicating Security domains inside General lists
@@ -329,8 +369,6 @@ console.log("====================================================\n");
     );
     return;
   }
-
-  const { result: existingLists } = await getZeroTrustLists();
 
   if (ENABLE_SECURITY_LISTS) {
     await synchronizeZeroTrustLists(securityDomainStats.domains, {
