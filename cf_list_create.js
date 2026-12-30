@@ -1,11 +1,15 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { LIST_PREFIXES } from "./config/security.js";
+import { BLOCK_REASONS, LIST_PREFIXES, RULE_NAMES } from "./config/security.js";
 import {
+  deleteZeroTrustListsOneByOne,
   getZeroTrustLists,
+  getZeroTrustRules,
   matchesListPrefix,
   synchronizeZeroTrustLists,
+  upsertZeroTrustDNSRule,
+  upsertZeroTrustSNIRule,
 } from "./lib/api.js";
 import {
   DEBUG,
@@ -387,6 +391,71 @@ console.log("====================================================\n");
       "Dry run complete - no lists were created or modified. Remove DRY_RUN=1 to apply changes.",
     );
     return;
+  }
+
+  // Auto-reclaim slots from CGPS General if Security lists grew and total account lists would exceed accountListLimit
+  const neededNewSecurityDomainLists = ENABLE_SECURITY_LISTS
+    ? Math.max(0, securityDomainListCount - existingSecurityDomainCount)
+    : 0;
+  const neededNewSecurityIpLists = ENABLE_L4_IP_BLOCKLIST
+    ? Math.max(0, securityIpListCount - existingSecurityIpCount)
+    : 0;
+  const neededNewSecuritySlots =
+    neededNewSecurityDomainLists + neededNewSecurityIpLists;
+  const currentFreeSlots = Math.max(0, accountListLimit - existingLists.length);
+  const shortfall = neededNewSecuritySlots - currentFreeSlots;
+
+  if (shortfall > 0) {
+    const generalChunkPrefix = `${LIST_PREFIXES.GENERAL_DOMAIN} - Chunk `;
+    const existingGeneralLists = existingLists
+      .filter(({ name }) => matchesListPrefix(name, LIST_PREFIXES.GENERAL_DOMAIN))
+      .sort((a, b) => {
+        const aNum = parseInt(a.name.replace(generalChunkPrefix, ""), 10) || 0;
+        const bNum = parseInt(b.name.replace(generalChunkPrefix, ""), 10) || 0;
+        return bNum - aNum;
+      });
+
+    const reclaimCount = Math.min(shortfall, existingGeneralLists.length);
+    if (reclaimCount > 0) {
+      const listsToReclaim = existingGeneralLists.slice(0, reclaimCount);
+      const reclaimIds = new Set(listsToReclaim.map((l) => l.id));
+      const listsAfterReclaim = existingLists.filter(
+        (l) => !reclaimIds.has(l.id),
+      );
+
+      console.log(
+        `Security lists need ${neededNewSecuritySlots} new slot(s) (${currentFreeSlots} free). ` +
+          `Auto-reclaiming ${reclaimCount} chunk(s) from "${LIST_PREFIXES.GENERAL_DOMAIN}"...`,
+      );
+
+      // Detach reclaimed lists from General Gateway rules before deleting them
+      const { result: existingRules = [] } = await getZeroTrustRules();
+      if (existingRules.some((r) => r.name === RULE_NAMES.DNS_GENERAL_LISTS)) {
+        await upsertZeroTrustDNSRule(
+          listsAfterReclaim,
+          RULE_NAMES.DNS_GENERAL_LISTS,
+          {
+            prefix: LIST_PREFIXES.GENERAL_DOMAIN,
+            blockReason: BLOCK_REASONS.DNS_GENERAL_LISTS,
+            existingRules,
+          },
+        );
+      }
+      if (existingRules.some((r) => r.name === RULE_NAMES.L4_SNI_GENERAL)) {
+        await upsertZeroTrustSNIRule(
+          listsAfterReclaim,
+          RULE_NAMES.L4_SNI_GENERAL,
+          {
+            prefix: LIST_PREFIXES.GENERAL_DOMAIN,
+            blockReason: BLOCK_REASONS.L4_SNI_GENERAL,
+            existingRules,
+          },
+        );
+      }
+
+      await deleteZeroTrustListsOneByOne(listsToReclaim);
+      existingLists = listsAfterReclaim;
+    }
   }
 
   if (ENABLE_SECURITY_LISTS) {
