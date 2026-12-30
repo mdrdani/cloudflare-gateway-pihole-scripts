@@ -122,8 +122,9 @@ export const RECOMMENDED_ALLOWLIST_URLS = [
  * Processed FIRST so these domains are never truncated by the 300k Free Plan limit.
  */
 export const RECOMMENDED_SECURITY_BLOCKLIST_URLS = [
-  // HaGeZi Threat Intelligence Feeds (Medium - aggregates malware, ransomware, C2, phishing, scam)
-  "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.medium.txt",
+  // HaGeZi Threat Intelligence Feeds (Mini - sized for 300k Free Plan so General Ads/Gambling still has room;
+  // for Security-only mode you can override SECURITY_BLOCKLIST_URLS with adblock/tif.medium.txt)
+  "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.mini.txt",
   // URLhaus Malware Filter mirror (keyless)
   "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-domains.txt",
   // Phishing & scam domains
